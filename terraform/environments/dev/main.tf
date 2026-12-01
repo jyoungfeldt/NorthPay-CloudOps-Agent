@@ -13,7 +13,7 @@ terraform {
   }
 
   backend "s3" {
-    bucket       = "northpay-tfstate-595981720885"
+    bucket       = "northpay-tfstate-124215944577"
     key          = "cloudops-agent/dev/terraform.tfstate"
     region       = "us-east-1"
     encrypt      = true

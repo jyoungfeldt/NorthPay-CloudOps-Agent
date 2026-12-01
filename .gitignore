@@ -26,3 +26,6 @@ agent/evaluation/eval_results.json
 
 # Local build tracker (never commit)
 TODO.md
+
+# Saved Terraform plans (contain account-specific data)
+tfplan
