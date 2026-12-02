@@ -29,3 +29,6 @@ TODO.md
 
 # Saved Terraform plans (contain account-specific data)
 tfplan
+
+# Generated backend config (created by launch.sh)
+backend.hcl
