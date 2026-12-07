@@ -33,15 +33,15 @@ resource "aws_iam_role_policy" "security_hub" {
         Resource = "*"
       },
       {
-        Sid    = "AuditLog"
-        Effect = "Allow"
-        Action = ["dynamodb:PutItem"]
+        Sid      = "AuditLog"
+        Effect   = "Allow"
+        Action   = ["dynamodb:PutItem"]
         Resource = "arn:aws:dynamodb:${var.aws_region}:${var.aws_account_id}:table/${var.audit_table}"
       },
       {
-        Sid    = "Logs"
-        Effect = "Allow"
-        Action = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"]
+        Sid      = "Logs"
+        Effect   = "Allow"
+        Action   = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"]
         Resource = "arn:aws:logs:*:*:*"
       }
     ]
@@ -133,18 +133,18 @@ resource "aws_iam_role_policy" "remediate" {
           "s3:PutBucketEncryption",
           "s3:GetBucketPublicAccessBlock"
         ]
-        Resource = "arn:aws:s3:::northpay-*"  # scope to NorthPay buckets only
+        Resource = "arn:aws:s3:::northpay-*" # scope to NorthPay buckets only
       },
       {
-        Sid    = "AuditLog"
-        Effect = "Allow"
-        Action = ["dynamodb:PutItem", "dynamodb:UpdateItem"]
+        Sid      = "AuditLog"
+        Effect   = "Allow"
+        Action   = ["dynamodb:PutItem", "dynamodb:UpdateItem"]
         Resource = "arn:aws:dynamodb:${var.aws_region}:${var.aws_account_id}:table/${var.audit_table}"
       },
       {
-        Sid    = "Logs"
-        Effect = "Allow"
-        Action = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"]
+        Sid      = "Logs"
+        Effect   = "Allow"
+        Action   = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"]
         Resource = "arn:aws:logs:*:*:*"
       }
     ]

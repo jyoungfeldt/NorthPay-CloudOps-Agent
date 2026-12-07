@@ -24,11 +24,17 @@ agent/evaluation/eval_results.json
 .vscode/
 .DS_Store
 
-# Local build tracker (never commit)
-TODO.md
 
 # Saved Terraform plans (contain account-specific data)
 tfplan
 
 # Generated backend config (created by launch.sh)
 backend.hcl
+
+# On-demand launch (generated locally by launch.sh)
+.northpay-launch.log
+launch.auto.tfvars
+
+# Test tooling
+scripts/test/.venv/
+.hypothesis/

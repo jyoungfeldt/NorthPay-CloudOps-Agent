@@ -34,7 +34,7 @@ resource "aws_iam_role" "kb" {
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
-      Effect = "Allow"
+      Effect    = "Allow"
       Principal = { Service = "bedrock.amazonaws.com" }
       Action    = "sts:AssumeRole"
       Condition = {
@@ -46,11 +46,40 @@ resource "aws_iam_role" "kb" {
   })
 }
 
+locals {
+  use_s3_vectors = var.vector_store == "s3_vectors"
+  use_aoss       = var.vector_store == "opensearch_serverless"
+  vector_index   = "northpay-runbooks"
+
+  # Least privilege: only the statement for the selected vector store is attached,
+  # scoped to that store's single index or collection.
+  vector_store_statements = concat(
+    [for idx in aws_s3vectors_index.kb : {
+      Sid    = "S3VectorsIndexAccess"
+      Effect = "Allow"
+      Action = [
+        "s3vectors:GetIndex",
+        "s3vectors:QueryVectors",
+        "s3vectors:PutVectors",
+        "s3vectors:GetVectors",
+        "s3vectors:DeleteVectors"
+      ]
+      Resource = idx.index_arn
+    }],
+    [for c in aws_opensearchserverless_collection.kb : {
+      Sid      = "OpenSearchServerlessAccess"
+      Effect   = "Allow"
+      Action   = ["aoss:APIAccessAll"]
+      Resource = c.arn
+    }]
+  )
+}
+
 resource "aws_iam_role_policy" "kb" {
   role = aws_iam_role.kb.id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Sid    = "S3RunbookAccess"
         Effect = "Allow"
@@ -65,22 +94,49 @@ resource "aws_iam_role_policy" "kb" {
         Effect   = "Allow"
         Action   = ["bedrock:InvokeModel"]
         Resource = "arn:aws:bedrock:${var.aws_region}::foundation-model/amazon.titan-embed-text-v2:0"
-      },
-      {
-        Sid    = "OpenSearchServerlessAccess"
-        Effect = "Allow"
-        Action = ["aoss:APIAccessAll"]
-        Resource = "arn:aws:aoss:${var.aws_region}:${var.aws_account_id}:collection/*"
       }
-    ]
+    ], local.vector_store_statements)
   })
+}
+
+# ── S3 Vectors store (default): no hourly charge, pay per storage and query ──
+resource "aws_s3vectors_vector_bucket" "kb" {
+  count = local.use_s3_vectors ? 1 : 0
+
+  vector_bucket_name = "northpay-kb-vectors-${var.environment}-${var.aws_account_id}"
+  force_destroy      = true # on-demand environments are torn down with their vectors
+
+  encryption_configuration {
+    sse_type = "AES256"
+  }
+}
+
+resource "aws_s3vectors_index" "kb" {
+  count = local.use_s3_vectors ? 1 : 0
+
+  index_name         = local.vector_index
+  vector_bucket_name = aws_s3vectors_vector_bucket.kb[0].vector_bucket_name
+  data_type          = "float32"
+  dimension          = 1024 # Titan Text Embeddings V2 default
+  distance_metric    = "cosine"
+
+  # Bedrock stores chunk text and metadata as vector metadata. They must be
+  # non-filterable or they exceed the filterable metadata size limit.
+  metadata_configuration {
+    non_filterable_metadata_keys = ["AMAZON_BEDROCK_TEXT", "AMAZON_BEDROCK_METADATA"]
+  }
+
+  encryption_configuration {
+    sse_type = "AES256"
+  }
 }
 
 # ── OpenSearch Serverless collection (vector store) ───────────────────────────
 
 resource "aws_opensearchserverless_security_policy" "kb_encryption" {
-  name   = "northpay-kb-${var.environment}"
-  type   = "encryption"
+  count = local.use_aoss ? 1 : 0
+  name  = "northpay-kb-${var.environment}"
+  type  = "encryption"
   policy = jsonencode({
     Rules = [{
       ResourceType = "collection"
@@ -91,23 +147,25 @@ resource "aws_opensearchserverless_security_policy" "kb_encryption" {
 }
 
 resource "aws_opensearchserverless_security_policy" "kb_network" {
-  name   = "northpay-kb-${var.environment}"
-  type   = "network"
+  count = local.use_aoss ? 1 : 0
+  name  = "northpay-kb-${var.environment}"
+  type  = "network"
   # AllowFromPublic must be the literal value true (not a variable or expression).
   # Authentication and authorisation are enforced by the data access policy and
   # IAM — public network access does not mean unauthenticated access.
   policy = jsonencode([{
     Rules = [
       { ResourceType = "collection", Resource = ["collection/northpay-kb-${var.environment}"] },
-      { ResourceType = "dashboard",  Resource = ["collection/northpay-kb-${var.environment}"] }
+      { ResourceType = "dashboard", Resource = ["collection/northpay-kb-${var.environment}"] }
     ]
     AllowFromPublic = true
   }])
 }
 
 resource "aws_opensearchserverless_access_policy" "kb" {
-  name   = "northpay-kb-${var.environment}"
-  type   = "data"
+  count = local.use_aoss ? 1 : 0
+  name  = "northpay-kb-${var.environment}"
+  type  = "data"
   policy = jsonencode([
     {
       # KB IAM role: full index access for ingestion and retrieval
@@ -115,14 +173,14 @@ resource "aws_opensearchserverless_access_policy" "kb" {
         {
           ResourceType = "collection"
           Resource     = ["collection/northpay-kb-${var.environment}"]
-          Permission   = ["aoss:CreateCollectionItems", "aoss:DeleteCollectionItems",
-                          "aoss:UpdateCollectionItems", "aoss:DescribeCollectionItems"]
+          Permission = ["aoss:CreateCollectionItems", "aoss:DeleteCollectionItems",
+          "aoss:UpdateCollectionItems", "aoss:DescribeCollectionItems"]
         },
         {
           ResourceType = "index"
           Resource     = ["index/northpay-kb-${var.environment}/*"]
-          Permission   = ["aoss:CreateIndex", "aoss:DeleteIndex", "aoss:UpdateIndex",
-                          "aoss:DescribeIndex", "aoss:ReadDocument", "aoss:WriteDocument"]
+          Permission = ["aoss:CreateIndex", "aoss:DeleteIndex", "aoss:UpdateIndex",
+          "aoss:DescribeIndex", "aoss:ReadDocument", "aoss:WriteDocument"]
         }
       ]
       Principal = [aws_iam_role.kb.arn]
@@ -133,8 +191,8 @@ resource "aws_opensearchserverless_access_policy" "kb" {
         {
           ResourceType = "index"
           Resource     = ["index/northpay-kb-${var.environment}/*"]
-          Permission   = ["aoss:CreateIndex", "aoss:DescribeIndex",
-                          "aoss:ReadDocument", "aoss:WriteDocument"]
+          Permission = ["aoss:CreateIndex", "aoss:DescribeIndex",
+          "aoss:ReadDocument", "aoss:WriteDocument"]
         }
       ]
       Principal = ["arn:aws:iam::${var.aws_account_id}:root"]
@@ -143,13 +201,14 @@ resource "aws_opensearchserverless_access_policy" "kb" {
 }
 
 resource "aws_opensearchserverless_collection" "kb" {
-  name = "northpay-kb-${var.environment}"
-  type = "VECTORSEARCH"
+  count = local.use_aoss ? 1 : 0
+  name  = "northpay-kb-${var.environment}"
+  type  = "VECTORSEARCH"
 
   depends_on = [
-    aws_opensearchserverless_security_policy.kb_encryption,
-    aws_opensearchserverless_security_policy.kb_network,
-    aws_opensearchserverless_access_policy.kb
+    aws_opensearchserverless_security_policy.kb_encryption[0],
+    aws_opensearchserverless_security_policy.kb_network[0],
+    aws_opensearchserverless_access_policy.kb[0]
   ]
 }
 
@@ -159,8 +218,9 @@ resource "aws_opensearchserverless_collection" "kb" {
 # and a knn_vector mapping for the embedding dimension (1024 for Titan Embed V2).
 
 resource "null_resource" "create_vector_index" {
+  count = local.use_aoss ? 1 : 0
   triggers = {
-    collection_arn = aws_opensearchserverless_collection.kb.arn
+    collection_arn = aws_opensearchserverless_collection.kb[0].arn
   }
 
   provisioner "local-exec" {
@@ -215,9 +275,9 @@ PYTHON
   }
 
   depends_on = [
-    aws_opensearchserverless_collection.kb,
+    aws_opensearchserverless_collection.kb[0],
     aws_iam_role_policy.kb,
-    aws_opensearchserverless_access_policy.kb,
+    aws_opensearchserverless_access_policy.kb[0],
   ]
 }
 
@@ -235,17 +295,33 @@ resource "aws_bedrockagent_knowledge_base" "runbooks" {
   }
 
   storage_configuration {
-    type = "OPENSEARCH_SERVERLESS"
-    opensearch_serverless_configuration {
-      collection_arn    = aws_opensearchserverless_collection.kb.arn
-      vector_index_name = "northpay-runbooks"
-      field_mapping {
-        vector_field   = "embedding"
-        text_field     = "text"
-        metadata_field = "metadata"
+    type = local.use_s3_vectors ? "S3_VECTORS" : "OPENSEARCH_SERVERLESS"
+
+    dynamic "s3_vectors_configuration" {
+      for_each = aws_s3vectors_index.kb
+      content {
+        index_arn = s3_vectors_configuration.value.index_arn
+      }
+    }
+
+    dynamic "opensearch_serverless_configuration" {
+      for_each = aws_opensearchserverless_collection.kb
+      content {
+        collection_arn    = opensearch_serverless_configuration.value.arn
+        vector_index_name = local.vector_index
+        field_mapping {
+          vector_field   = "embedding"
+          text_field     = "text"
+          metadata_field = "metadata"
+        }
       }
     }
   }
+
+  depends_on = [
+    aws_iam_role_policy.kb,
+    null_resource.create_vector_index,
+  ]
 }
 
 resource "aws_bedrockagent_data_source" "runbooks" {
@@ -264,13 +340,36 @@ resource "aws_bedrockagent_data_source" "runbooks" {
       chunking_strategy = "HIERARCHICAL"
       hierarchical_chunking_configuration {
         level_configuration {
-          max_tokens = 1500  # parent chunk
+          max_tokens = 1500 # parent chunk
         }
         level_configuration {
-          max_tokens = 300   # child chunk for retrieval
+          max_tokens = 300 # child chunk for retrieval
         }
         overlap_tokens = 60
       }
     }
   }
+}
+
+# Existing deployments created these resources before they became conditional.
+# `moved` keeps them in state at their new [0] address instead of destroy/create.
+moved {
+  from = aws_opensearchserverless_security_policy.kb_encryption
+  to   = aws_opensearchserverless_security_policy.kb_encryption[0]
+}
+moved {
+  from = aws_opensearchserverless_security_policy.kb_network
+  to   = aws_opensearchserverless_security_policy.kb_network[0]
+}
+moved {
+  from = aws_opensearchserverless_access_policy.kb
+  to   = aws_opensearchserverless_access_policy.kb[0]
+}
+moved {
+  from = aws_opensearchserverless_collection.kb
+  to   = aws_opensearchserverless_collection.kb[0]
+}
+moved {
+  from = null_resource.create_vector_index
+  to   = null_resource.create_vector_index[0]
 }

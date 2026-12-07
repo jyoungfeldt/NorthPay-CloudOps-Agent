@@ -44,24 +44,40 @@ variable "create_budget" {
 }
 
 variable "budget_limit_usd" {
-  description = "Budget limit in USD (the free-plan credit)."
+  description = "Monthly budget limit in USD. launch.sh passes the value from scripts/budget.conf."
   type        = number
-  default     = 100
+  default     = 25
+
+  validation {
+    condition     = var.budget_limit_usd > 0
+    error_message = "budget_limit_usd must be greater than 0."
+  }
 }
 
-variable "budget_thresholds_usd" {
-  description = "Absolute spend thresholds that trigger an email alert."
+variable "budget_thresholds_percent" {
+  description = "Percentages of the monthly limit that trigger an email on ACTUAL cost. One extra FORECASTED alert at 100 percent is always created."
   type        = list(number)
-  default     = [50, 75, 90]
+  default     = [50, 80, 100]
+}
+
+variable "budget_start" {
+  description = "First day of the budget period (YYYY-MM-01_00:00). Only used when the budget is created."
+  type        = string
+  default     = "2026-11-01_00:00"
+}
+
+variable "force_destroy_state" {
+  description = "Allow destroying the state bucket while it still holds objects. teardown.sh --all sets this; keep false otherwise."
+  type        = bool
+  default     = false
 }
 
 variable "budget_email" {
-  description = "Email address that receives budget alerts."
+  description = "Email address that receives budget alerts. Required, no default."
   type        = string
-  default     = ""
 
   validation {
-    condition     = !var.create_budget || can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.budget_email))
-    error_message = "budget_email must be a valid address when create_budget is true."
+    condition     = can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.budget_email))
+    error_message = "budget_email must be a non-empty, valid email address (for example you@example.com)."
   }
 }

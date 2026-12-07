@@ -16,7 +16,8 @@ locals {
 
 # ── Remote state bucket ─────────────────────────────────────────────────────
 resource "aws_s3_bucket" "state" {
-  bucket = local.state_bucket
+  bucket        = local.state_bucket
+  force_destroy = var.force_destroy_state
 }
 
 resource "aws_s3_bucket_versioning" "state" {
@@ -143,16 +144,27 @@ resource "aws_ecr_repository" "app" {
   image_tag_mutability = "IMMUTABLE"
   force_delete         = true # POC: teardown removes images. Production: false.
   image_scanning_configuration { scan_on_push = true }
+
+  # AES256 is encryption at rest with an AWS-owned key: no charge. A customer-managed KMS key would add $1/month.
+  encryption_configuration { encryption_type = "AES256" }
 }
 
+# ECR requires the "tagStatus = any" rule to have the highest priority number, so the untagged rule goes first.
 resource "aws_ecr_lifecycle_policy" "app" {
   for_each   = toset(var.ecr_repositories)
   repository = aws_ecr_repository.app[each.key].name
-  policy = jsonencode({ rules = [{
-    rulePriority = 1, description = "Keep the 10 most recent images",
-    selection    = { tagStatus = "any", countType = "imageCountMoreThan", countNumber = 10 },
-    action       = { type = "expire" }
-  }] })
+  policy = jsonencode({ rules = [
+    {
+      rulePriority = 1, description = "Expire untagged images after 7 days",
+      selection    = { tagStatus = "untagged", countType = "sinceImagePushed", countUnit = "days", countNumber = 7 },
+      action       = { type = "expire" }
+    },
+    {
+      rulePriority = 2, description = "Keep the 10 most recent images",
+      selection    = { tagStatus = "any", countType = "imageCountMoreThan", countNumber = 10 },
+      action       = { type = "expire" }
+    }
+  ] })
 }
 
 # ── Cost budget (one per account) ───────────────────────────────────────────
@@ -163,23 +175,46 @@ resource "aws_budgets_budget" "credit" {
   budget_type       = "COST"
   limit_amount      = tostring(var.budget_limit_usd)
   limit_unit        = "USD"
-  time_unit         = "ANNUALLY"
-  time_period_start = "2026-11-01_00:00"
+  time_unit         = "MONTHLY"
+  time_period_start = var.budget_start
 
-  # Credits would net usage to $0 and alerts would never fire; measure gross usage instead.
+  # The period start only matters at creation; ignoring it stops a later launch from "changing" the budget.
+  lifecycle {
+    ignore_changes = [time_period_start]
+  }
+
+  # Real dollars: credits, refunds, and discounts are NOT excluded, so the budget tracks what is billed.
+  # Unblended cost is the default metric; it is set explicitly for clarity.
   cost_types {
-    include_credit = false
-    include_refund = false
+    include_credit             = true
+    include_discount           = true
+    include_refund             = true
+    include_recurring          = true
+    include_subscription       = true
+    include_support            = true
+    include_tax                = true
+    include_upfront            = true
+    include_other_subscription = true
+    use_amortized              = false
+    use_blended                = false
   }
 
   dynamic "notification" {
-    for_each = var.budget_thresholds_usd
+    for_each = toset([for t in var.budget_thresholds_percent : tostring(t)])
     content {
       comparison_operator        = "GREATER_THAN"
-      threshold                  = notification.value
-      threshold_type             = "ABSOLUTE_VALUE"
+      threshold                  = tonumber(notification.value)
+      threshold_type             = "PERCENTAGE"
       notification_type          = "ACTUAL"
       subscriber_email_addresses = [var.budget_email]
     }
+  }
+
+  notification {
+    comparison_operator        = "GREATER_THAN"
+    threshold                  = 100
+    threshold_type             = "PERCENTAGE"
+    notification_type          = "FORECASTED"
+    subscriber_email_addresses = [var.budget_email]
   }
 }

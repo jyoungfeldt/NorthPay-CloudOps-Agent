@@ -4,7 +4,7 @@ terraform {
   required_providers {
     aws = {
       source  = "hashicorp/aws"
-      version = "~> 5.75"
+      version = "~> 6.27" # 6.27 adds the Knowledge Base S3 Vectors storage configuration
     }
     null = {
       source  = "hashicorp/null"
@@ -44,13 +44,14 @@ module "dynamodb" {
   environment = var.environment
 }
 
-# ── S3 bucket + Bedrock Knowledge Base + OpenSearch vector store ──────────────
+# ── S3 bucket + Bedrock Knowledge Base + vector store (S3 Vectors default) ────
 
 module "knowledge_base" {
   source         = "../../modules/knowledge-base"
   environment    = var.environment
   aws_account_id = data.aws_caller_identity.current.account_id
   aws_region     = var.aws_region
+  vector_store   = var.vector_store
 }
 
 # ── Bedrock Guardrails ────────────────────────────────────────────────────────

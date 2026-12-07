@@ -44,12 +44,12 @@ resource "aws_iam_role_policy" "sfn" {
         Resource = "arn:aws:dynamodb:${var.aws_region}:${var.aws_account_id}:table/${var.audit_table}"
       },
       {
-        Effect   = "Allow"
-        Action   = ["logs:CreateLogDelivery", "logs:PutLogEvents",
-                    "logs:GetLogDelivery", "logs:UpdateLogDelivery",
-                    "logs:DeleteLogDelivery", "logs:ListLogDeliveries",
-                    "logs:PutResourcePolicy", "logs:DescribeResourcePolicies",
-                    "logs:DescribeLogGroups"]
+        Effect = "Allow"
+        Action = ["logs:CreateLogDelivery", "logs:PutLogEvents",
+          "logs:GetLogDelivery", "logs:UpdateLogDelivery",
+          "logs:DeleteLogDelivery", "logs:ListLogDeliveries",
+          "logs:PutResourcePolicy", "logs:DescribeResourcePolicies",
+        "logs:DescribeLogGroups"]
         Resource = "*"
       }
     ]
@@ -73,22 +73,22 @@ resource "aws_sfn_state_machine" "approval" {
         Parameters = {
           TableName = var.audit_table
           Item = {
-            pk            = { "S.$" = "$.execution_id" }
-            sk            = { S = "PROPOSAL" }
-            session_id    = { "S.$" = "$.session_id" }
-            finding       = { "S.$" = "States.JsonToString($.finding)" }
-            proposed_fix  = { "S.$" = "$.proposed_fix" }
-            status        = { S = "PENDING_APPROVAL" }
-            timestamp     = { "S.$" = "$$.Execution.StartTime" }
-            ttl           = { "S.$" = "$$.Execution.StartTime" }
+            pk           = { "S.$" = "$.execution_id" }
+            sk           = { S = "PROPOSAL" }
+            session_id   = { "S.$" = "$.session_id" }
+            finding      = { "S.$" = "States.JsonToString($.finding)" }
+            proposed_fix = { "S.$" = "$.proposed_fix" }
+            status       = { S = "PENDING_APPROVAL" }
+            timestamp    = { "S.$" = "$$.Execution.StartTime" }
+            ttl          = { "S.$" = "$$.Execution.StartTime" }
           }
         }
         Next = "SendApprovalRequest"
       }
 
       SendApprovalRequest = {
-        Type     = "Task"
-        Resource = "arn:aws:states:::sns:publish.waitForTaskToken"
+        Type             = "Task"
+        Resource         = "arn:aws:states:::sns:publish.waitForTaskToken"
         HeartbeatSeconds = 86400
         Parameters = {
           TopicArn    = aws_sns_topic.approvals.arn
@@ -127,8 +127,8 @@ resource "aws_sfn_state_machine" "approval" {
             pk = { "S.$" = "$.execution_id" }
             sk = { S = "PROPOSAL" }
           }
-          UpdateExpression = "SET #s = :status, remediation_result = :result"
-          ExpressionAttributeNames  = { "#s" = "status" }
+          UpdateExpression         = "SET #s = :status, remediation_result = :result"
+          ExpressionAttributeNames = { "#s" = "status" }
           ExpressionAttributeValues = {
             ":status" = { S = "APPLIED" }
             ":result" = { "S.$" = "States.JsonToString($.remediation_result)" }
@@ -146,8 +146,8 @@ resource "aws_sfn_state_machine" "approval" {
             pk = { "S.$" = "$.execution_id" }
             sk = { S = "PROPOSAL" }
           }
-          UpdateExpression = "SET #s = :status"
-          ExpressionAttributeNames  = { "#s" = "status" }
+          UpdateExpression         = "SET #s = :status"
+          ExpressionAttributeNames = { "#s" = "status" }
           ExpressionAttributeValues = {
             ":status" = { S = "REJECTED" }
           }
