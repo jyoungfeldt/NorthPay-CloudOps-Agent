@@ -257,10 +257,8 @@ NOTIFICATION_EMAIL=you@example.com ./launch.sh up --hours 3 --plan-only
    ```bash
    cd app/streamlit
    pip install -r requirements.txt
-   export BEDROCK_MODEL_ID=$(cd ../../terraform/environments/dev && terraform output -raw bedrock_model_id)
-   export KNOWLEDGE_BASE_ID=$(cd ../../terraform/environments/dev && terraform output -raw knowledge_base_id)
-   # Also required: GUARDRAIL_ID, SFN_ARN, LAMBDA_ARN_SECURITY_HUB, LAMBDA_ARN_COST_EXPLORER, LAMBDA_ARN_REMEDIATE.
-   # The dev environment does not output these yet. Look them up in the console or with the AWS CLI.
+   # Exports BEDROCK_MODEL_ID, KNOWLEDGE_BASE_ID, GUARDRAIL_ID, GUARDRAIL_VERSION, SFN_ARN and the LAMBDA_ARN_* values.
+   eval "$(cd ../../terraform/environments/dev && terraform output -raw agent_env_exports)"
    streamlit run app.py
    ```
 
@@ -344,6 +342,6 @@ northpay-cloudops-agent/
 ├── teardown.sh             # delete a session (--dry-run, --all)
 └── terraform/
     ├── modules/            # knowledge-base, lambda-tools, step-functions,
-    │                       # dynamodb, guardrails (bedrock-agent is not built yet)
+    │                       # dynamodb, guardrails, bedrock-agent (agent IAM role + env settings)
     └── environments/dev/
 ```
