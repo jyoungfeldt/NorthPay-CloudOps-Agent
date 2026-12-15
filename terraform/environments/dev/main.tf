@@ -83,16 +83,19 @@ module "step_functions" {
   notification_email     = var.notification_email
 }
 
-# ── Bedrock Agent (AgentCore) ─────────────────────────────────────────────────
-# TODO Week 4: uncomment once terraform/modules/bedrock-agent/ is built.
-# module "bedrock_agent" {
-#   source            = "../../modules/bedrock-agent"
-#   environment       = var.environment
-#   aws_account_id    = data.aws_caller_identity.current.account_id
-#   aws_region        = var.aws_region
-#   knowledge_base_id = module.knowledge_base.knowledge_base_id
-#   guardrail_id      = module.guardrails.guardrail_id
-#   guardrail_version = module.guardrails.guardrail_version
-#   lambda_tool_arns  = module.lambda_tools.tool_arns
-#   sfn_arn           = module.step_functions.state_machine_arn
-# }
+# ── Agent runtime role and settings ───────────────────────────────────────────
+# The agent is the Strands app in app/streamlit (README, Design Decisions), so this
+# module holds its IAM role and environment settings, not a native Bedrock Agent.
+
+module "bedrock_agent" {
+  source            = "../../modules/bedrock-agent"
+  environment       = var.environment
+  aws_account_id    = data.aws_caller_identity.current.account_id
+  aws_region        = var.aws_region
+  bedrock_model_id  = var.bedrock_model_id
+  knowledge_base_id = module.knowledge_base.knowledge_base_id
+  guardrail_id      = module.guardrails.guardrail_id
+  guardrail_version = module.guardrails.guardrail_version
+  lambda_tool_arns  = module.lambda_tools.tool_arns
+  sfn_arn           = module.step_functions.state_machine_arn
+}
