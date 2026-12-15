@@ -14,13 +14,14 @@ from strands.models import BedrockModel
 
 _lambda = boto3.client("lambda")
 _sfn = boto3.client("stepfunctions")
+_kb = boto3.client("bedrock-agent-runtime")
 
 # ── Configuration (populated from environment / Terraform outputs) ────────────
 
 MODEL_ID = os.environ.get("BEDROCK_MODEL_ID", "anthropic.claude-sonnet-4-6")
 KNOWLEDGE_BASE_ID = os.environ["KNOWLEDGE_BASE_ID"]
 GUARDRAIL_ID = os.environ["GUARDRAIL_ID"]
-GUARDRAIL_VERSION = os.environ.get("GUARDRAIL_VERSION", "1")
+GUARDRAIL_VERSION = os.environ.get("GUARDRAIL_VERSION", "DRAFT")  # Terraform outputs DRAFT today
 SFN_ARN = os.environ["SFN_ARN"]
 
 LAMBDA_ARNS = {
@@ -102,6 +103,37 @@ def query_cost_explorer(
 
 
 @tool
+def search_runbooks(query: str, max_results: int = 5) -> dict:
+    """
+    Search the NorthPay runbooks and PCI-DSS control mappings in the Knowledge Base.
+
+    Args:
+        query: What to look up (for example "public S3 bucket remediation")
+        max_results: Maximum number of passages to return
+
+    Returns:
+        Dict with 'passages': a list of {text, source, score}
+    """
+    response = _kb.retrieve(
+        knowledgeBaseId=KNOWLEDGE_BASE_ID,
+        retrievalQuery={"text": query},
+        retrievalConfiguration={
+            "vectorSearchConfiguration": {"numberOfResults": max_results}
+        },
+    )
+    return {
+        "passages": [
+            {
+                "text": r["content"]["text"],
+                "source": r.get("location", {}).get("s3Location", {}).get("uri", ""),
+                "score": r.get("score"),
+            }
+            for r in response["retrievalResults"]
+        ]
+    }
+
+
+@tool
 def propose_and_request_approval(
     finding: dict,
     proposed_fix: str,
@@ -162,7 +194,7 @@ You have access to:
 - query_security_hub: read AWS Security Hub findings
 - query_cost_explorer: read AWS cost and anomaly data
 - propose_and_request_approval: submit a fix for human approval
-- Knowledge Base: NorthPay runbooks and PCI-DSS control mappings
+- search_runbooks: search NorthPay runbooks and PCI-DSS control mappings
 """
 
 
@@ -178,15 +210,11 @@ def build_agent() -> Agent:
     agent = Agent(
         model=model,
         system_prompt=SYSTEM_PROMPT,
-        tools=[query_security_hub, query_cost_explorer, propose_and_request_approval],
-        knowledge_bases=[{
-            "knowledgeBaseId": KNOWLEDGE_BASE_ID,
-            "retrievalConfiguration": {
-                "vectorSearchConfiguration": {
-                    "numberOfResults": 5,
-                    "overrideSearchType": "HYBRID",
-                }
-            },
-        }],
+        tools=[
+            query_security_hub,
+            query_cost_explorer,
+            search_runbooks,
+            propose_and_request_approval,
+        ],
     )
     return agent
